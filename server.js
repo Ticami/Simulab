@@ -38,11 +38,17 @@ const storage = multer.diskStorage({
         cb(null, UPLOADS_PATH);
     },
     filename: (req, file, cb) => {
-        const safeName = file.originalname.replace(/\s+/g, '_');
+        const safeName = path.basename(file.originalname).replace(/[^\w.-]+/g, '_');
         cb(null, `${Date.now()}-${Math.round(Math.random() * 1e6)}-${safeName}`);
     }
 });
-const upload = multer({ storage });
+// Limites e tipos permitidos: evita arquivos enormes e HTML/scripts servidos de /uploads
+const attachmentTypes = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf']);
+const upload = multer({
+    storage,
+    limits: { fileSize: 10 * 1024 * 1024, files: 10 },
+    fileFilter: (req, file, cb) => cb(null, attachmentTypes.has(path.extname(file.originalname).toLowerCase()))
+});
 
 // Upload para provas
 const examStorage = multer.diskStorage({
@@ -51,11 +57,16 @@ const examStorage = multer.diskStorage({
         cb(null, EXAMS_PATH);
     },
     filename: (req, file, cb) => {
-        const safeName = file.originalname.replace(/\s+/g, '_');
+        const safeName = path.basename(file.originalname).replace(/[^\w.-]+/g, '_');
         cb(null, `${Date.now()}-${Math.round(Math.random() * 1e6)}-${safeName}`);
     }
 });
-const examUpload = multer({ storage: examStorage });
+const examTypes = new Set(['.txt', '.csv']);
+const examUpload = multer({
+    storage: examStorage,
+    limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+    fileFilter: (req, file, cb) => cb(null, examTypes.has(path.extname(file.originalname).toLowerCase()))
+});
 
 // Helpers de leitura/escrita em disco
 function readDatabase() {
@@ -593,6 +604,15 @@ app.get('/api/export/:subject', (req, res) => {
 });
 
 // Inicia o servidor
+// Erros de upload (arquivo grande demais etc.) viram respostas claras em vez de 500
+app.use((err, req, res, next) => {
+    if (err && err.name === 'MulterError') {
+        const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+        return res.status(status).json({ message: 'Arquivo recusado: ' + err.message });
+    }
+    next(err);
+});
+
 app.listen(PORT, () => {
     console.log(`Servidor rodando em http://localhost:${PORT}`);
 });
